@@ -596,6 +596,32 @@ async function extendSession() {
 $('#loginForm').addEventListener('submit', handleLogin);
 $('#logoutButton').addEventListener('click', handleLogout);
 
+// Skip Login Handler
+const skipBtn = document.getElementById('skipLoginBtn');
+if (skipBtn) {
+  skipBtn.addEventListener('click', async () => {
+    skipBtn.disabled = true;
+    skipBtn.textContent = 'Loading…';
+    try {
+      const response = await fetch('/api/skip-login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' }
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Skip login failed');
+      showToast('Welcome! Viewing as guest.');
+      showDashboardView();
+      startSessionTimer(data.sessionMaxAge || 1800);
+      await loadConnections();
+    } catch (error) {
+      showToast(error.message, true);
+    } finally {
+      skipBtn.disabled = false;
+      skipBtn.textContent = '⚡ Skip Login (View Only)';
+    }
+  });
+}
+
 const eyeToggle = document.querySelector('.eye-toggle');
 if (eyeToggle) {
   eyeToggle.addEventListener('click', () => {

@@ -415,7 +415,7 @@ function getCookie(req, name) {
 function requireAuth(req, res, next) {
   const token = getCookie(req, 'session_token');
   const adminUser = process.env.ADMIN_USERNAME || 'sai krishna';
-  if (verifyToken(token, adminUser)) {
+  if (verifyToken(token, adminUser) || verifyToken(token, 'guest')) {
     return next();
   }
   res.status(401).json({ error: 'Session expired. Please login again.' });
@@ -471,9 +471,20 @@ app.get('/api/auth-check', (req, res) => {
   const adminUser = process.env.ADMIN_USERNAME || 'sai krishna';
   if (verifyToken(token, adminUser)) {
     res.json({ authenticated: true, username: adminUser, sessionMaxAge: SESSION_MAX_AGE_SEC });
+  } else if (verifyToken(token, 'guest')) {
+    res.json({ authenticated: true, username: 'guest', sessionMaxAge: SESSION_MAX_AGE_SEC });
   } else {
     res.json({ authenticated: false });
   }
+});
+
+// POST skip login (guest/viewer access)
+app.post('/api/skip-login', (req, res) => {
+  const guestUser = 'guest';
+  const token = generateToken(guestUser);
+  const isProd = process.env.NODE_ENV === 'production';
+  res.setHeader('Set-Cookie', `session_token=${token}; Path=/; HttpOnly; Max-Age=${SESSION_MAX_AGE_SEC}; SameSite=Strict${isProd ? '; Secure' : ''}`);
+  res.json({ success: true, username: guestUser, sessionMaxAge: SESSION_MAX_AGE_SEC });
 });
 
 /* ===========================
