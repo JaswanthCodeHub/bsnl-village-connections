@@ -415,10 +415,22 @@ function getCookie(req, name) {
 function requireAuth(req, res, next) {
   const token = getCookie(req, 'session_token');
   const adminUser = process.env.ADMIN_USERNAME || 'sai krishna';
-  if (verifyToken(token, adminUser) || verifyToken(token, 'guest')) {
+  if (verifyToken(token, adminUser)) {
+    req.isGuest = false;
+    return next();
+  }
+  if (verifyToken(token, 'guest')) {
+    req.isGuest = true;
     return next();
   }
   res.status(401).json({ error: 'Session expired. Please login again.' });
+}
+
+function requireWriteAccess(req, res, next) {
+  if (req.isGuest) {
+    return res.status(403).json({ error: 'Guest view is read-only. Please sign in to make changes.' });
+  }
+  next();
 }
 
 // Rate limiting for login
@@ -515,7 +527,7 @@ app.get('/api/connections', requireAuth, async (req, res, next) => {
 });
 
 // POST new connection
-app.post('/api/connections', requireAuth, async (req, res, next) => {
+app.post('/api/connections', requireAuth, requireWriteAccess, async (req, res, next) => {
   try {
     const connectionsCollection = await getCollection();
     const connection = cleanConnection(req.body);
@@ -529,7 +541,7 @@ app.post('/api/connections', requireAuth, async (req, res, next) => {
 });
 
 // PUT update connection
-app.put('/api/connections/:id', requireAuth, async (req, res, next) => {
+app.put('/api/connections/:id', requireAuth, requireWriteAccess, async (req, res, next) => {
   try {
     const connectionsCollection = await getCollection();
     const existing = await connectionsCollection.findOne({ id: req.params.id });
@@ -546,7 +558,7 @@ app.put('/api/connections/:id', requireAuth, async (req, res, next) => {
 });
 
 // DELETE connection
-app.delete('/api/connections/:id', requireAuth, async (req, res, next) => {
+app.delete('/api/connections/:id', requireAuth, requireWriteAccess, async (req, res, next) => {
   try {
     const connectionsCollection = await getCollection();
     const result = await connectionsCollection.deleteOne({ id: req.params.id });
@@ -556,7 +568,7 @@ app.delete('/api/connections/:id', requireAuth, async (req, res, next) => {
 });
 
 // POST import Excel / CSV
-app.post('/api/import', requireAuth, upload.single('file'), async (req, res, next) => {
+app.post('/api/import', requireAuth, requireWriteAccess, upload.single('file'), async (req, res, next) => {
   if (!req.file) return res.status(400).json({ error: 'Please select an Excel or CSV file.' });
   try {
     const connectionsCollection = await getCollection();
@@ -774,12 +786,39 @@ app.post('/api/customer/login', async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
+const GUEST_CUSTOMER = {
+  customerName: 'Guest Customer',
+  landlineNo: '08643-000000',
+  area: 'Guest View',
+  userId: 'guest_sid@ftth.bsnl.in',
+  status: 'guest'
+};
+
+// Customer skip login (guest/viewer access)
+app.post('/api/customer/skip-login', (_req, res) => {
+  const token = generateCustomerToken('guest');
+  const isProd = process.env.NODE_ENV === 'production';
+  res.setHeader('Set-Cookie', `customer_token=${token}; Path=/; HttpOnly; Max-Age=${CUSTOMER_SESSION_MAX_AGE}; SameSite=Strict${isProd ? '; Secure' : ''}`);
+  res.json({
+    success: true,
+    customer: GUEST_CUSTOMER,
+    sessionMaxAge: CUSTOMER_SESSION_MAX_AGE
+  });
+});
+
 // Customer auth check
 app.get('/api/customer/auth-check', async (req, res, next) => {
   try {
     const token = getCookie(req, 'customer_token');
     const landlineNo = verifyCustomerToken(token);
     if (!landlineNo) return res.json({ authenticated: false });
+    if (landlineNo === 'guest') {
+      return res.json({
+        authenticated: true,
+        customer: GUEST_CUSTOMER,
+        sessionMaxAge: CUSTOMER_SESSION_MAX_AGE
+      });
+    }
     const connectionsCol = await getCollection();
     const customer = await connectionsCol.findOne({ landlineNo });
     if (!customer) return res.json({ authenticated: false });
@@ -806,6 +845,9 @@ app.post('/api/customer/logout', (_req, res) => {
 // Customer profile update
 app.put('/api/customer/profile', requireCustomerAuth, async (req, res, next) => {
   try {
+    if (req.customerLandline === 'guest') {
+      return res.status(403).json({ error: 'Guest view is read-only. Please sign in with your landline number.' });
+    }
     const { customerName, area, userIdPrefix, newPassword } = req.body;
     const connectionsCol = await getCollection();
     const customer = await connectionsCol.findOne({ landlineNo: req.customerLandline });
@@ -855,6 +897,9 @@ const COMPLAINT_STATUSES = ['open', 'in-progress', 'resolved', 'closed'];
 // Customer: Book a new complaint
 app.post('/api/customer/complaints', requireCustomerAuth, async (req, res, next) => {
   try {
+    if (req.customerLandline === 'guest') {
+      return res.status(403).json({ error: 'Guest view is read-only. Please sign in with your landline number.' });
+    }
     const { category, description } = req.body;
     if (!category || !COMPLAINT_CATEGORIES.includes(category)) {
       return res.status(400).json({ error: 'Please select a valid complaint category.' });
@@ -898,6 +943,9 @@ app.post('/api/customer/complaints', requireCustomerAuth, async (req, res, next)
 // Customer: Get my complaints
 app.get('/api/customer/complaints', requireCustomerAuth, async (req, res, next) => {
   try {
+    if (req.customerLandline === 'guest') {
+      return res.json({ complaints: [] });
+    }
     const complaintsCol = await getComplaintsCollection();
     const complaints = await complaintsCol
       .find({ customerId: req.customerLandline })
@@ -957,7 +1005,7 @@ app.get('/api/complaints/new-count', requireAuth, async (req, res, next) => {
 });
 
 // Admin: Update complaint status
-app.put('/api/complaints/:id/status', requireAuth, async (req, res, next) => {
+app.put('/api/complaints/:id/status', requireAuth, requireWriteAccess, async (req, res, next) => {
   try {
     const { status, adminNote } = req.body;
     if (!status || !COMPLAINT_STATUSES.includes(status)) {
@@ -982,7 +1030,7 @@ app.put('/api/complaints/:id/status', requireAuth, async (req, res, next) => {
 });
 
 // Admin: Clear all complaints (fresh start) - requires ?confirm=true
-app.delete('/api/complaints/clear-all', requireAuth, async (req, res, next) => {
+app.delete('/api/complaints/clear-all', requireAuth, requireWriteAccess, async (req, res, next) => {
   try {
     if (req.query.confirm !== 'true') {
       return res.status(400).json({ error: 'Add ?confirm=true to confirm deletion of all complaints.' });

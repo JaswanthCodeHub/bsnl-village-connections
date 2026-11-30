@@ -20,6 +20,7 @@ const USER_ID_SUFFIX = '_sid@ftth.bsnl.in';
 const formFields = ['area', 'vlanNo', 'customerName', 'landlineNo', 'notes'];
 let connections = [];
 let toastTimer;
+let isGuestMode = false;
 
 /* ===========================
    Utility Functions
@@ -151,6 +152,11 @@ function render() {
       </div>
     </div>
   `).join('');
+
+  if (isGuestMode) {
+    document.querySelectorAll('[data-action="edit"], [data-action="delete"]')
+      .forEach((control) => { control.style.display = 'none'; });
+  }
 
   $('#emptyState').hidden = connections.length !== 0;
   $('.table-scroll').hidden = connections.length === 0;
@@ -441,9 +447,23 @@ function showLoginView() {
   stopComplaintPolling();
 }
 
-function showDashboardView() {
+function showDashboardView(isGuest = false) {
+  isGuestMode = isGuest;
   $('#loginShell').style.display = 'none';
   $('#appShell').style.display = 'block';
+  const mutatingControls = [
+    $('#addButton'),
+    $('#emptyAddButton'),
+    $('#replaceLabel'),
+  ];
+  mutatingControls.forEach((control) => {
+    if (control) control.style.display = isGuest ? 'none' : '';
+  });
+  document.querySelectorAll('[data-action="edit"], [data-action="delete"]')
+    .forEach((control) => { control.style.display = isGuest ? 'none' : ''; });
+  if (isGuest) {
+    showToast('View-only mode. Sign in to make changes.');
+  }
   startComplaintPolling();
 }
 
@@ -610,7 +630,7 @@ if (skipBtn) {
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Skip login failed');
       showToast('Welcome! Viewing as guest.');
-      showDashboardView();
+      showDashboardView(true);
       startSessionTimer(data.sessionMaxAge || 1800);
       await loadConnections();
     } catch (error) {
@@ -643,7 +663,7 @@ async function init() {
     const response = await fetch('/api/auth-check');
     const data = await response.json();
     if (data.authenticated) {
-      showDashboardView();
+      showDashboardView(data.username === 'guest');
       startSessionTimer(data.sessionMaxAge || 1800);
       await loadConnections();
       loadAdminComplaints();
@@ -757,7 +777,7 @@ function renderAdminComplaints() {
       </div>
       <div class="admin-complaint-desc">${escapeHtml(c.description)}</div>
       ${c.adminNote ? `<div class="admin-complaint-note"><strong>Admin Note:</strong> ${escapeHtml(c.adminNote)}</div>` : ''}
-      <div class="admin-complaint-actions">
+      <div class="admin-complaint-actions" style="${isGuestMode ? 'display: none;' : ''}">
         <select class="complaint-status-select" data-id="${c.id}">
           <option value="open" ${c.status === 'open' ? 'selected' : ''}>Open</option>
           <option value="in-progress" ${c.status === 'in-progress' ? 'selected' : ''}>In Progress</option>

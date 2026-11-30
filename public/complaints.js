@@ -94,6 +94,32 @@ async function handleLogin(e) {
   }
 }
 
+async function handleSkipLogin() {
+  const btn = $('#customerSkipLoginBtn');
+  if (!btn) return;
+  btn.disabled = true;
+  btn.textContent = 'Loading…';
+  try {
+    const res = await fetch('/api/customer/skip-login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' }
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Skip login failed');
+
+    customerInfo = data.customer;
+    populateInfo();
+    showToast('Welcome! Viewing as guest.');
+    showDashboard();
+    loadComplaints();
+  } catch (err) {
+    showToast(err.message, true);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '⚡ Skip Login (View Only)';
+  }
+}
+
 async function handleLogout() {
   try {
     await fetch('/api/customer/logout', { method: 'POST' });
@@ -107,6 +133,7 @@ async function handleLogout() {
 
 function populateInfo() {
   if (!customerInfo) return;
+  const isGuest = customerInfo.landlineNo === '08643-000000';
   const name = customerInfo.customerName || 'Customer';
   $('#customerWelcome').textContent = name;
   $('#custInfoName').textContent = name;
@@ -125,6 +152,10 @@ function populateInfo() {
     const isActive = s === 'active';
     statusEl.innerHTML = `<span class="status-pill ${isActive ? 'active' : 'inactive'}">${isActive ? '● Active' : '● Inactive'}</span>`;
   }
+  ['editProfileBtn', 'quickComplaintBtn', 'newComplaintBtn'].forEach((id) => {
+    const control = document.getElementById(id);
+    if (control) control.style.display = isGuest ? 'none' : '';
+  });
 }
 
 /* ===========================
@@ -367,6 +398,7 @@ async function handleEditProfile(e) {
    Event Listeners
    =========================== */
 $('#customerLoginForm').addEventListener('submit', handleLogin);
+$('#customerSkipLoginBtn')?.addEventListener('click', handleSkipLogin);
 $('#customerRegisterForm')?.addEventListener('submit', handleRegister);
 $('#editProfileForm')?.addEventListener('submit', handleEditProfile);
 $('#customerLogoutBtn').addEventListener('click', handleLogout);
