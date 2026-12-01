@@ -1053,7 +1053,7 @@ app.use((error, _req, res, _next) => {
 /* ===========================
    Start Server
    =========================== */
-if (process.env.NODE_ENV !== 'production' && !process.env.VERCEL) {
+if (!process.env.VERCEL) {
   getCollection().then(() => {
     app.listen(PORT, () => console.log(`BSNL Connection Manager running at http://localhost:${PORT}`));
   }).catch((error) => {
